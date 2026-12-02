@@ -4,4 +4,5 @@ __pycache__/
 *.pyc
 venv/
 .DS_Store
-*.ipynb_checkpointsspeeches_full.csv
+*.ipynb_checkpoints
+speeches_full.csv

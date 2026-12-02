@@ -2,6 +2,7 @@ import streamlit as st
 import os
 import re
 import json
+from datetime import date, timedelta
 from dotenv import load_dotenv
 from rapidfuzz import process, fuzz
 from pinecone import Pinecone
@@ -68,6 +69,7 @@ html, body, [class*="css"] { font-family: 'DM Sans', sans-serif; }
 .badge-temporal                  { background: #E6F1FB; color: #0C447C; }
 .badge-institution               { background: #F1EFE8; color: #444441; }
 .badge-factual                   { background: #F1EFE8; color: #444441; }
+.badge-single_year               { background: #E6F1FB; color: #0C447C; }
 
 .answer-box {
     background: #f8fafc;
@@ -160,7 +162,7 @@ def load_resources():
 
     # LLM
     llm = GoogleGenAI(
-        model="gemini-2.0-flash",
+        model="gemini-3.5-flash-lite",
         api_key=google_key,
         system_prompt="You are a concise central bank analyst. Keep answers to 3-5 sentences. No preamble, no step headers."
     )
@@ -186,7 +188,7 @@ llm, embed_model, index_pinecone, AUTHOR_LIST = load_resources()
 TOP_K = {
     "temporal": 4, "institution": 4,
     "institutional_comparative": 8, "temporal_comparative": 8,
-    "full_mix": 12, "factual": 4,
+    "full_mix": 12, "factual": 4, "single_year": 4,
 }
 
 QUERY_TO_METADATA = {
@@ -219,7 +221,7 @@ QUERY_TO_METADATA = {
 # ── Helpers ───────────────────────────────────────────────────────────
 
 def extract_years(question):
-    return re.findall(r'\b(19|20)\d{2}\b', question)
+    return re.findall(r'\b(?:19|20)\d{2}\b', question)
 
 def extract_institutions(question):
     prompt = f"""Extract any central bank or monetary institution names from this question.
@@ -286,77 +288,96 @@ def route_query(question):
     has_one_inst   = len(institutions) == 1
 
     if has_two_inst and has_two_years:
-        return {"route":"full_mix","year_1":years[0],"year_2":years[1],
+        return {"institutions":institutions,"route":"full_mix","year_1":years[0],"year_2":years[1],
                 "institution_1":institutions[0],"institution_2":institutions[1],"author":author}
     if has_two_years:
-        return {"route":"temporal_comparative","year_1":years[0],"year_2":years[1],"author":author}
+        return {"institutions":institutions,"route":"temporal_comparative","year_1":years[0],"year_2":years[1],"author":author}
     if has_two_inst or (has_comparison and has_one_inst):
-        return {"route":"institutional_comparative",
+        return {"institutions":institutions,"route":"institutional_comparative",
                 "institution_1":institutions[0] if len(institutions)>=1 else "institution 1",
                 "institution_2":institutions[1] if len(institutions)>=2 else "institution 2",
                 "author":author}
+    if has_one_year and not has_temporal:
+        return {"institutions":institutions,"route":"single_year","year_1":years[0],"author":author}
     if has_temporal or has_one_year:
-        return {"route":"temporal","pivot_year":years[0] if years else "the reference period","author":author}
+        return {"institutions":institutions,"route":"temporal","pivot_year":years[0] if years else "the reference period","author":author}
     if has_one_inst:
-        return {"route":"institution","institution":institutions[0],"author":author}
-    return {"route":"factual","author":author}
+        return {"institutions":institutions,"route":"institution","institution":institutions[0],"author":author}
+    return {"institutions":institutions,"route":"factual","author":author}
 
 # ── Retrieval ─────────────────────────────────────────────────────────
 
-def retrieve_unique(query, top_k=4, institutions=None, author=None):
+def dates_in_year(y):
+    """All dates of one year, in the same text format as Pinecone's 'date' field."""
+    d, out = date(int(y), 1, 1), []
+    while d.year == int(y):
+        out.append(f"{d.isoformat()} 00:00:00")
+        d += timedelta(days=1)
+    return out
+
+def retrieve_unique(query, top_k=4, institutions=None, author=None, years=None):
+    # One search per "cell": each bank x each year (or just one cell if neither is given)
+    insts = institutions if institutions else [None]
+    yrs   = years if years else [None]
+    cells = [(inst, year) for inst in insts for year in yrs]
+    per_cell = max(2, top_k // len(cells))
+
     seen_titles = set()
+    unique_nodes = []
 
-    if institutions and len(institutions) >= 2:
-        per_inst = max(2, top_k // len(institutions))
-        unique_nodes = []
+    for inst, year in cells:
+        # 1. Rewrite the question for this cell
+        cell_query = query
+        if inst:
+            for other in insts:
+                if other and other != inst:
+                    cell_query = re.sub(re.escape(other), "", cell_query, flags=re.IGNORECASE)
+            cell_query = f"{inst} {cell_query}"
+        if author:
+            cell_query = f"{author} {cell_query}"
 
-        for inst in institutions:
-    # Remove other institution names from query to avoid embedding bias
-            inst_query = f"{inst} {inst_query}"
-            inst_vector = embed_model.get_text_embedding(inst_query)
+        # 2. Build the Pinecone filter: only this bank, this year, this speaker
+        pc_filter = {}
+        if inst:
+            pc_filter["institution"] = {"$eq": inst}
+        if year:
+            pc_filter["date"] = {"$in": dates_in_year(year)}
+        if author:
+            pc_filter["author"] = {"$eq": author}
 
-            results = index_pinecone.query(
-                vector=inst_vector,
-                top_k=per_inst * 40,
-                include_metadata=True
-            )
-
-            inst_chunks = []
-            for match in results['matches']:
-                title = match['metadata'].get('title','')
-                if title in seen_titles: continue
-                node_inst = match['metadata'].get('institution','').lower()
-                if inst.lower() in node_inst or node_inst in inst.lower():
-                    if author and author.lower() not in match['metadata'].get('author','').lower():
-                        continue
-                    seen_titles.add(title)
-                    inst_chunks.append(match)
-                if len(inst_chunks) == per_inst: break
-
-            unique_nodes.extend(inst_chunks)
-        return unique_nodes[:top_k]
-
-    else:
-        search_query = f"{author} {query}" if author else query
-        search_vector = embed_model.get_text_embedding(search_query)
-
+        # 3. Search
         results = index_pinecone.query(
-            vector=search_vector,
-            top_k=top_k * 40,
-            include_metadata=True
+            vector=embed_model.get_text_embedding(cell_query),
+            top_k=per_cell * 40,
+            include_metadata=True,
+            filter=pc_filter or None
         )
 
-        unique_nodes = []
+        # If the bank name isn't stored in Pinecone, search again without it
+        if not results['matches'] and inst:
+            pc_filter.pop("institution")
+            results = index_pinecone.query(
+                vector=embed_model.get_text_embedding(cell_query),
+                top_k=per_cell * 40,
+                include_metadata=True,
+                filter=pc_filter or None
+            )
+
+        # 4. Keep one chunk per speech, check speaker, stop at per_cell
+        kept = 0
         for match in results['matches']:
-            title = match['metadata'].get('title','')
-            if title in seen_titles: continue
-            if author and author.lower() not in match['metadata'].get('author','').lower():
+            title = match['metadata'].get('title', '')
+            if title in seen_titles:
+                continue
+            if author and author.lower() not in match['metadata'].get('author', '').lower():
                 continue
             seen_titles.add(title)
             unique_nodes.append(match)
-            if len(unique_nodes) == top_k: break
+            kept += 1
+            if kept == per_cell:
+                break
 
-        return unique_nodes
+    return unique_nodes[:top_k]
 
 # ── Prompts ───────────────────────────────────────────────────────────
 
@@ -366,6 +387,7 @@ PROMPTS = {
     "institutional_comparative": "You are analyzing central bank communication across {institution_1} and {institution_2}.\nInternally consider: each institution's position and how they differ.\nOutput a concise answer of 3-5 sentences. No headers, no steps, no preamble. Cite speakers and dates inline.\n\nQuestion: {question}\n\nSpeeches:\n{chunks}\n\nAnswer:",
     "temporal_comparative": "You are analyzing how central bank positions evolved between {year_1} and {year_2}.\nInternally consider: dominant position in each period, what changed, whether banks diverged.\nOutput a concise answer of 3-5 sentences. No headers, no steps, no preamble. Name banks and speakers inline.\n\nQuestion: {question}\n\nSpeeches:\n{chunks}\n\nAnswer:",
     "full_mix": "You are analyzing central bank communication across {institution_1} and {institution_2} in {year_1} and {year_2}.\nInternally consider: each institution's position in each period, what changed, what stayed the same.\nOutput a concise answer of 3-5 sentences. No headers, no steps, no preamble. Cite speakers and dates inline.\n\nQuestion: {question}\n\nSpeeches:\n{chunks}\n\nAnswer:",
+    "single_year": "You are analyzing central bank communication in {year_1}.\nAnswer the question based only on the speeches provided, which are all from {year_1}.\nOutput a concise answer of 3-5 sentences. No headers, no steps, no preamble. Cite speakers and dates inline.\n\nQuestion: {question}\n\nSpeeches:\n{chunks}\n\nAnswer:",
     "factual": "You are analyzing central bank speeches.\nAnswer the question based only on the speeches provided.\nOutput a concise answer of 3-5 sentences. No headers, no steps, no preamble. Cite speakers and dates inline.\n\nQuestion: {question}\n\nSpeeches:\n{chunks}\n\nAnswer:",
 }
 
@@ -379,18 +401,20 @@ def build_prompt(question, route_info, matches):
     chunks = build_chunks_text(matches)
     route  = route_info["route"]
     tmpl   = PROMPTS.get(route, PROMPTS["factual"])
-    params = {k:v for k,v in route_info.items() if k not in ["route","author"]}
+    params = {k:v for k,v in route_info.items() if k not in ["route","author","institutions"]}
     return tmpl.format(chunks=chunks, question=question, **params)
 
 def smart_query(question):
     route_info   = route_query(question)
     k            = TOP_K[route_info["route"]]
     author       = route_info.get("author")
-    institutions = None
-    if route_info["route"] in ["institutional_comparative","full_mix"]:
-        institutions = [route_info.get("institution_1",""), route_info.get("institution_2","")]
-        institutions = [i for i in institutions if i]
-    matches  = retrieve_unique(question, top_k=k, institutions=institutions, author=author)
+    institutions = route_info.get("institutions") or None
+    years = None
+    if route_info["route"] in ["temporal_comparative","full_mix"]:
+        years = [route_info["year_1"], route_info["year_2"]]
+    elif route_info["route"] == "single_year":
+        years = [route_info["year_1"]]
+    matches  = retrieve_unique(question, top_k=k, institutions=institutions, author=author, years=years)
     prompt   = build_prompt(question, route_info, matches)
     response = llm.complete(prompt)
     return response.text, route_info, matches
@@ -434,13 +458,13 @@ for item in st.session_state.history:
     for match in item["matches"]:
         author      = match['metadata'].get("author","Unknown")
         institution = match['metadata'].get("institution","?")
-        date        = match['metadata'].get("date","")[:10]
+        speech_date = match['metadata'].get("date","")[:10]
         score       = f"{match['score']:.3f}"
         st.markdown(f"""
         <div class="source-item">
             <div>
                 <span class="source-author">{author}</span>
-                <span class="source-meta"> · {institution} · {date}</span>
+                <span class="source-meta"> · {institution} · {speech_date}</span>
             </div>
             <span class="source-score">{score}</span>
         </div>
