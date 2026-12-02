@@ -427,7 +427,7 @@ if "history" not in st.session_state:
 st.markdown("""
 <div class="mpn-header">
     <h1>Monetary Policy Navigator</h1>
-    <p>20,000+ central bank speeches from 130 institutions · 1997–2024<br>Compare institutions, track policy evolution, explore what leaders said</p>
+    <p>Central bank speeches from 130 institutions · 1996–2025<br>Compare institutions, track policy evolution, explore what leaders said</p>
 </div>
 """, unsafe_allow_html=True)
 
