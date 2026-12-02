@@ -9,7 +9,6 @@ from pinecone import Pinecone
 # ── Page config ───────────────────────────────────────────────────────
 st.set_page_config(
     page_title="Monetary Policy Navigator",
-    page_icon="🏦",
     layout="centered",
     initial_sidebar_state="collapsed"
 )
