@@ -281,7 +281,7 @@ def route_query(question):
     institutions = extract_institutions(question)
     author       = extract_author(question)
     has_comparison = any(w in q for w in ["compare","differ","difference","versus","vs","contrast"])
-    has_temporal   = any(w in q for w in ["over time","evolved","trend","changed","history","before","after","since","crisis"])
+    has_temporal   = any(w in q for w in ["over time","evolved","trend","changed","history","before","after","since"])
     has_two_years  = len(years) >= 2
     has_one_year   = len(years) == 1
     has_two_inst   = len(institutions) >= 2
