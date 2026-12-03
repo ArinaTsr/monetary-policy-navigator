@@ -482,6 +482,9 @@ with st.form("query_form", clear_on_submit=True):
     submitted = st.form_submit_button("Ask")
 
 if submitted and question.strip():
+    outside = [y for y in re.findall(r'\b(?:19|20)\d{2}\b', question) if not 1996 <= int(y) <= 2025]
+    if outside:
+        st.info(f"The archive covers 1996–2025, so {', '.join(outside)} was not used as a filter.")
     with st.spinner("Searching speeches..."):
         answer, route_info, matches = smart_query(question)
     st.session_state.history.append({
