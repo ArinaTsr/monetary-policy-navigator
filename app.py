@@ -221,7 +221,7 @@ QUERY_TO_METADATA = {
 # ── Helpers ───────────────────────────────────────────────────────────
 
 def extract_years(question):
-    return re.findall(r'\b(?:19|20)\d{2}\b', question)
+    return [y for y in re.findall(r'\b(?:19|20)\d{2}\b', question) if 1996 <= int(y) <= 2025]
 
 def extract_institutions(question):
     prompt = f"""Extract any central bank or monetary institution names from this question.
