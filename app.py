@@ -383,10 +383,11 @@ def retrieve_unique(query, top_k=4, institutions=None, author=None, years=None):
 
 # Rules shared by every template
 RULES = """Rules:
+- Start with the direct answer.
 - Use only the speeches provided. Do not add outside knowledge.
-- Use all relevant speeches, not just one or two. Ignore any that are off-topic.
+- Use every speech that is relevant. Ignore off-topic speeches without mentioning them.
 - Cite the speaker and date for each point, for example (Draghi, 2014-09-11).
-- If the speeches do not cover part of the question, say so plainly.
+- Only if a part of the question (a bank, a year) has no relevant speech, say so in one sentence at the end.
 - Write 4-6 sentences. No headers, no lists, no preamble."""
 
 END = "\n\nQuestion: {question}\n\nSpeeches:\n{chunks}\n\nAnswer:"
