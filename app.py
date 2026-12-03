@@ -381,14 +381,24 @@ def retrieve_unique(query, top_k=4, institutions=None, author=None, years=None):
 
 # ── Prompts ───────────────────────────────────────────────────────────
 
+# Rules shared by every template
+RULES = """Rules:
+- Use only the speeches provided. Do not add outside knowledge.
+- Use all relevant speeches, not just one or two. Ignore any that are off-topic.
+- Cite the speaker and date for each point, for example (Draghi, 2014-09-11).
+- If the speeches do not cover part of the question, say so plainly.
+- Write 4-6 sentences. No headers, no lists, no preamble."""
+
+END = "\n\nQuestion: {question}\n\nSpeeches:\n{chunks}\n\nAnswer:"
+
 PROMPTS = {
-    "institution": "You are analyzing central bank communication.\nBased only on the speeches provided, answer the question about {institution}. Be specific — cite speakers and dates inline.\nOutput a concise answer of 3-5 sentences. No headers, no steps, no preamble.\n\nQuestion: {question}\n\nSpeeches:\n{chunks}\n\nAnswer:",
-    "temporal": "You are analyzing how central bank communication evolved over time around {pivot_year}.\nInternally consider: what was the position before and after, what changed and why.\nOutput a concise answer of 3-5 sentences. No headers, no steps, no preamble. Name banks and speakers inline.\n\nQuestion: {question}\n\nSpeeches:\n{chunks}\n\nAnswer:",
-    "institutional_comparative": "You are analyzing central bank communication across {institution_1} and {institution_2}.\nInternally consider: each institution's position and how they differ.\nOutput a concise answer of 3-5 sentences. No headers, no steps, no preamble. Cite speakers and dates inline.\n\nQuestion: {question}\n\nSpeeches:\n{chunks}\n\nAnswer:",
-    "temporal_comparative": "You are analyzing how central bank positions evolved between {year_1} and {year_2}.\nInternally consider: dominant position in each period, what changed, whether banks diverged.\nOutput a concise answer of 3-5 sentences. No headers, no steps, no preamble. Name banks and speakers inline.\n\nQuestion: {question}\n\nSpeeches:\n{chunks}\n\nAnswer:",
-    "full_mix": "You are analyzing central bank communication across {institution_1} and {institution_2} in {year_1} and {year_2}.\nInternally consider: each institution's position in each period, what changed, what stayed the same.\nOutput a concise answer of 3-5 sentences. No headers, no steps, no preamble. Cite speakers and dates inline.\n\nQuestion: {question}\n\nSpeeches:\n{chunks}\n\nAnswer:",
-    "single_year": "You are analyzing central bank communication in {year_1}.\nAnswer the question based only on the speeches provided, which are all from {year_1}.\nOutput a concise answer of 3-5 sentences. No headers, no steps, no preamble. Cite speakers and dates inline.\n\nQuestion: {question}\n\nSpeeches:\n{chunks}\n\nAnswer:",
-    "factual": "You are analyzing central bank speeches.\nAnswer the question based only on the speeches provided.\nOutput a concise answer of 3-5 sentences. No headers, no steps, no preamble. Cite speakers and dates inline.\n\nQuestion: {question}\n\nSpeeches:\n{chunks}\n\nAnswer:",
+    "institution": "You are analyzing central bank communication by {institution}.\nAnswer the question about {institution}. If its view changed over time, describe how, in date order.\n\n" + RULES + END,
+    "temporal": "You are analyzing how central bank communication evolved around {pivot_year}.\nCompare what was said before and after {pivot_year}, and explain what changed and why, in date order.\n\n" + RULES + END,
+    "institutional_comparative": "You are comparing central bank communication by {institution_1} and {institution_2}.\nDescribe each institution's position, then the main difference between them. Cover both; if one has no relevant speeches, say so.\n\n" + RULES + END,
+    "temporal_comparative": "You are comparing central bank communication in {year_1} and {year_2}.\nDescribe the main position in each year, then what changed between them. Cover both years; if one has no relevant speeches, say so.\n\n" + RULES + END,
+    "full_mix": "You are comparing {institution_1} and {institution_2} in {year_1} and {year_2}.\nCover all four combinations (each institution in each year); if a combination has no relevant speech, say so. Then summarise what changed over time and how the institutions differed.\n\n" + RULES + END,
+    "single_year": "You are analyzing central bank communication in {year_1}. All speeches provided are from {year_1}.\nAnswer the question for that year.\n\n" + RULES + END,
+    "factual": "You are analyzing central bank speeches.\nAnswer the question.\n\n" + RULES + END,
 }
 
 def build_chunks_text(matches):
