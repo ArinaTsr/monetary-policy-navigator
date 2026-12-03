@@ -427,8 +427,7 @@ if "history" not in st.session_state:
 st.markdown("""
 <div class="mpn-header">
     <h1>Monetary Policy Navigator</h1>
-    <p>Central bank speeches from 130 institutions · 1996–2025<br>Compare institutions, track policy evolution, explore what leaders said</p>
-</div>
+    <p>Central bank speeches from 130 institutions · September 1996 – December 2025<br>Ask about any year in this period · compare institutions, track policy evolution, explore what leaders said</p></div>
 """, unsafe_allow_html=True)
 
 # ── Example chips ─────────────────────────────────────────────────────
@@ -477,7 +476,7 @@ with st.form("query_form", clear_on_submit=True):
     question = st.text_input(
         label="question",
         label_visibility="collapsed",
-        placeholder="Ask about central bank speeches..."
+        placeholder="Ask about central bank speeches, 1996–2025..."
     )
     submitted = st.form_submit_button("Ask")
 
